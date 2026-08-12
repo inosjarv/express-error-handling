@@ -14,7 +14,7 @@
 - Relative imports between `.mts` source files use the `.mjs` specifier (e.g. `import { AppError } from '../errors/AppError.mjs'`); test files import source files directly by their `.mts` path (matches the existing `node-flyway-wrapper` sibling project's convention).
 - TypeScript `strict: true`, `module`/`moduleResolution`: `NodeNext`. No `any`.
 - Express 5.x (`^5.2.1`) — async route handlers that reject are auto-forwarded to error middleware; no `asyncHandler` wrapper needed.
-- Test runner: native `node:test` executed via `tsx --test`, plus `supertest` for HTTP-level tests. `tsx` does not type-check — every task also runs `tsc --noEmit` separately.
+- Test runner: native `node:test` executed via `tsx --test`, plus `supertest` for HTTP-level tests. `tsx` does not type-check — every task also runs `npm run typecheck` (`tsc -p tsconfig.typecheck.json`) separately, which covers both `src/` and `test/`. `tsconfig.json` (the base, used by `npm run build`) stays scoped to `src/` only — widening it to include `test/` breaks `build` (see Task 1, Step 2).
 - No structured logging library (e.g. pino). `src/utils/logger.mts` is a thin `console`-backed wrapper only.
 - No `X-Request-Id` header propagation — `errorId` is always a freshly generated `crypto.randomUUID()`.
 - Message sanitization rule: `AppError` messages are always shown to the client as-is. Any other `Error`, or a non-`Error` throw, shows the real message to the client only when `NODE_ENV !== 'production'`; in production the client gets the generic string `"An unexpected error occurred"`. The full real message + stack is always written to the log regardless of environment.
@@ -28,6 +28,7 @@
 **Files:**
 - Create: `package.json`
 - Create: `tsconfig.json`
+- Create: `tsconfig.typecheck.json`
 - Create: `.gitignore`
 - Create: `src/errors/AppError.mts`
 - Test: `test/errors/app-error.test.mts`
@@ -47,7 +48,7 @@
     "dev": "tsx watch src/server.mts",
     "start": "tsx src/server.mts",
     "build": "tsc",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
     "test": "tsx --test test/errors/app-error.test.mts test/utils/logger.test.mts test/middleware/error-handler.test.mts test/app.test.mts test/server.test.mts"
   },
   "keywords": [],
@@ -67,9 +68,11 @@
 }
 ```
 
-- [ ] **Step 2: Write `tsconfig.json`**
+- [ ] **Step 2: Write `tsconfig.json` and `tsconfig.typecheck.json`**
 
-`include` covers both `src/**/*` and `test/**/*` (no `rootDir`) so that `tsc --noEmit` — the only command in this plan that actually type-checks anything, since `tsx` transpiles without type-checking — also covers test files. This nests `dist/src/...` and `dist/test/...` on `npm run build`; that's an accepted trade-off since no task in this plan runs `build`.
+Two configs, not one, because the two goals conflict: `test/errors/app-error.test.mts` imports its source file with a literal `.mts` extension (`from '../../src/errors/AppError.mts'`, matching the `node-flyway-wrapper` sibling project's test-import convention), which requires `allowImportingTsExtensions: true` — and that flag requires `noEmit`/`emitDeclarationOnly`/`rewriteRelativeImportExtensions` to be set. Setting `noEmit` on the config `npm run build` uses would make `build` emit nothing. So `tsconfig.json` stays scoped to `src/` only (used by `npm run build`, actually emits `dist/`), and a second config adds test coverage without touching build behavior:
+
+`tsconfig.json`:
 
 ```json
 {
@@ -78,11 +81,26 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "outDir": "./dist",
+    "rootDir": "./src",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
+  },
+  "include": ["src/**/*"]
+}
+```
+
+`tsconfig.typecheck.json`:
+
+```json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["src/**/*", "test/**/*"]
 }
@@ -158,7 +176,7 @@ Expected: PASS — 3 tests, 0 failures.
 
 - [ ] **Step 9: Typecheck**
 
-Run: `npx tsc --noEmit`
+Run: `npx tsc -p tsconfig.typecheck.json`
 Expected: no errors.
 
 - [ ] **Step 10: Commit**
@@ -270,7 +288,7 @@ Expected: PASS — 4 tests, 0 failures.
 
 - [ ] **Step 5: Typecheck**
 
-Run: `npx tsc --noEmit`
+Run: `npx tsc -p tsconfig.typecheck.json`
 Expected: no errors.
 
 - [ ] **Step 6: Commit**
@@ -494,7 +512,7 @@ Expected: PASS — 7 tests, 0 failures.
 
 - [ ] **Step 5: Typecheck**
 
-Run: `npx tsc --noEmit`
+Run: `npx tsc -p tsconfig.typecheck.json`
 Expected: no errors.
 
 - [ ] **Step 6: Commit**
@@ -630,7 +648,7 @@ Expected: PASS — 6 tests, 0 failures.
 
 - [ ] **Step 6: Typecheck**
 
-Run: `npx tsc --noEmit`
+Run: `npx tsc -p tsconfig.typecheck.json`
 Expected: no errors.
 
 - [ ] **Step 7: Commit**
@@ -769,7 +787,7 @@ Expected: PASS — 4 tests, 0 failures.
 
 - [ ] **Step 5: Typecheck**
 
-Run: `npx tsc --noEmit`
+Run: `npx tsc -p tsconfig.typecheck.json`
 Expected: no errors.
 
 - [ ] **Step 6: Run the full test suite**
