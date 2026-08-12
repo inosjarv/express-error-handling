@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AppError } from '../src/errors/AppError.mts';
-import { installProcessSafetyNet, startServer } from '../src/server.mts';
+import { handleFatalError, installProcessSafetyNet, startServer } from '../src/server.mts';
 
 test('startServer binds an HTTP server on the given port', async () => {
   const server = startServer(0);
@@ -11,38 +11,47 @@ test('startServer binds an HTTP server on the given port', async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-test('installProcessSafetyNet does not exit for an operational AppError (uncaughtException)', () => {
-  const exitCalls: number[] = [];
-  installProcessSafetyNet((code) => exitCalls.push(code));
+test('installProcessSafetyNet registers a listener for uncaughtException and unhandledRejection', () => {
+  const before = {
+    uncaught: process.listenerCount('uncaughtException'),
+    rejection: process.listenerCount('unhandledRejection'),
+  };
+  installProcessSafetyNet(() => {});
   try {
-    process.emit('uncaughtException', new AppError('expected failure', 400), 'uncaughtException');
-    assert.deepEqual(exitCalls, []);
+    assert.equal(process.listenerCount('uncaughtException'), before.uncaught + 1);
+    assert.equal(process.listenerCount('unhandledRejection'), before.rejection + 1);
   } finally {
     process.removeAllListeners('uncaughtException');
     process.removeAllListeners('unhandledRejection');
   }
 });
 
-test('installProcessSafetyNet exits(1) for a non-operational error (uncaughtException)', () => {
+test('handleFatalError does not exit for an operational AppError', () => {
   const exitCalls: number[] = [];
-  installProcessSafetyNet((code) => exitCalls.push(code));
-  try {
-    process.emit('uncaughtException', new TypeError('programmer error'), 'uncaughtException');
-    assert.deepEqual(exitCalls, [1]);
-  } finally {
-    process.removeAllListeners('uncaughtException');
-    process.removeAllListeners('unhandledRejection');
-  }
+  handleFatalError('uncaughtException', new AppError('expected failure', 400), (code) =>
+    exitCalls.push(code)
+  );
+  assert.deepEqual(exitCalls, []);
 });
 
-test('installProcessSafetyNet exits(1) for a non-operational unhandledRejection', () => {
+test('handleFatalError exits(1) for a non-operational Error via the uncaughtException path', () => {
   const exitCalls: number[] = [];
-  installProcessSafetyNet((code) => exitCalls.push(code));
-  try {
-    process.emit('unhandledRejection', new TypeError('rejected'), Promise.resolve());
-    assert.deepEqual(exitCalls, [1]);
-  } finally {
-    process.removeAllListeners('uncaughtException');
-    process.removeAllListeners('unhandledRejection');
-  }
+  handleFatalError('uncaughtException', new TypeError('programmer error'), (code) =>
+    exitCalls.push(code)
+  );
+  assert.deepEqual(exitCalls, [1]);
+});
+
+test('handleFatalError exits(1) for a non-operational Error via the unhandledRejection path', () => {
+  const exitCalls: number[] = [];
+  handleFatalError('unhandledRejection', new TypeError('rejected'), (code) =>
+    exitCalls.push(code)
+  );
+  assert.deepEqual(exitCalls, [1]);
+});
+
+test('handleFatalError exits(1) for a non-Error rejection reason', () => {
+  const exitCalls: number[] = [];
+  handleFatalError('unhandledRejection', 'plain string reason', (code) => exitCalls.push(code));
+  assert.deepEqual(exitCalls, [1]);
 });

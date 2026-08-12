@@ -16,23 +16,28 @@ function isOperationalError(err: unknown): boolean {
   return err instanceof AppError && err.isOperational;
 }
 
+export function handleFatalError(
+  source: 'uncaughtException' | 'unhandledRejection',
+  err: unknown,
+  exit: (code: number) => void
+): void {
+  const message = err instanceof Error ? err.message : String(err);
+  const stack = err instanceof Error ? err.stack : undefined;
+  logger.error(source, { message, stack });
+  if (!isOperationalError(err)) {
+    exit(1);
+  }
+}
+
 export function installProcessSafetyNet(
   exit: (code: number) => void = process.exit.bind(process)
 ): void {
   process.on('uncaughtException', (err) => {
-    logger.error('uncaughtException', { message: err.message, stack: err.stack });
-    if (!isOperationalError(err)) {
-      exit(1);
-    }
+    handleFatalError('uncaughtException', err, exit);
   });
 
   process.on('unhandledRejection', (reason) => {
-    const message = reason instanceof Error ? reason.message : String(reason);
-    const stack = reason instanceof Error ? reason.stack : undefined;
-    logger.error('unhandledRejection', { message, stack });
-    if (!isOperationalError(reason)) {
-      exit(1);
-    }
+    handleFatalError('unhandledRejection', reason, exit);
   });
 }
 

@@ -668,7 +668,7 @@ git commit -m "feat: add demo routes and app assembly"
 
 **Interfaces:**
 - Consumes: `createApp` (Task 4), `logger` (Task 2), `AppError` (Task 1).
-- Produces: `export function startServer(port?: number): http.Server`; `export function installProcessSafetyNet(exit?: (code: number) => void): void`.
+- Produces: `export function startServer(port?: number): http.Server`; `export function handleFatalError(source: 'uncaughtException' | 'unhandledRejection', err: unknown, exit: (code: number) => void): void`; `export function installProcessSafetyNet(exit?: (code: number) => void): void`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -677,7 +677,7 @@ git commit -m "feat: add demo routes and app assembly"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AppError } from '../src/errors/AppError.mts';
-import { installProcessSafetyNet, startServer } from '../src/server.mts';
+import { handleFatalError, installProcessSafetyNet, startServer } from '../src/server.mts';
 
 test('startServer binds an HTTP server on the given port', async () => {
   const server = startServer(0);
@@ -687,42 +687,53 @@ test('startServer binds an HTTP server on the given port', async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-test('installProcessSafetyNet does not exit for an operational AppError (uncaughtException)', () => {
-  const exitCalls: number[] = [];
-  installProcessSafetyNet((code) => exitCalls.push(code));
+test('installProcessSafetyNet registers a listener for uncaughtException and unhandledRejection', () => {
+  const before = {
+    uncaught: process.listenerCount('uncaughtException'),
+    rejection: process.listenerCount('unhandledRejection'),
+  };
+  installProcessSafetyNet(() => {});
   try {
-    process.emit('uncaughtException', new AppError('expected failure', 400), 'uncaughtException');
-    assert.deepEqual(exitCalls, []);
+    assert.equal(process.listenerCount('uncaughtException'), before.uncaught + 1);
+    assert.equal(process.listenerCount('unhandledRejection'), before.rejection + 1);
   } finally {
     process.removeAllListeners('uncaughtException');
     process.removeAllListeners('unhandledRejection');
   }
 });
 
-test('installProcessSafetyNet exits(1) for a non-operational error (uncaughtException)', () => {
+test('handleFatalError does not exit for an operational AppError', () => {
   const exitCalls: number[] = [];
-  installProcessSafetyNet((code) => exitCalls.push(code));
-  try {
-    process.emit('uncaughtException', new TypeError('programmer error'), 'uncaughtException');
-    assert.deepEqual(exitCalls, [1]);
-  } finally {
-    process.removeAllListeners('uncaughtException');
-    process.removeAllListeners('unhandledRejection');
-  }
+  handleFatalError('uncaughtException', new AppError('expected failure', 400), (code) =>
+    exitCalls.push(code)
+  );
+  assert.deepEqual(exitCalls, []);
 });
 
-test('installProcessSafetyNet exits(1) for a non-operational unhandledRejection', () => {
+test('handleFatalError exits(1) for a non-operational Error via the uncaughtException path', () => {
   const exitCalls: number[] = [];
-  installProcessSafetyNet((code) => exitCalls.push(code));
-  try {
-    process.emit('unhandledRejection', new TypeError('rejected'), Promise.resolve());
-    assert.deepEqual(exitCalls, [1]);
-  } finally {
-    process.removeAllListeners('uncaughtException');
-    process.removeAllListeners('unhandledRejection');
-  }
+  handleFatalError('uncaughtException', new TypeError('programmer error'), (code) =>
+    exitCalls.push(code)
+  );
+  assert.deepEqual(exitCalls, [1]);
+});
+
+test('handleFatalError exits(1) for a non-operational Error via the unhandledRejection path', () => {
+  const exitCalls: number[] = [];
+  handleFatalError('unhandledRejection', new TypeError('rejected'), (code) =>
+    exitCalls.push(code)
+  );
+  assert.deepEqual(exitCalls, [1]);
+});
+
+test('handleFatalError exits(1) for a non-Error rejection reason', () => {
+  const exitCalls: number[] = [];
+  handleFatalError('unhandledRejection', 'plain string reason', (code) => exitCalls.push(code));
+  assert.deepEqual(exitCalls, [1]);
 });
 ```
+
+`test/server.test.mts` tests the fatal-error decision logic by calling `handleFatalError` directly rather than via `process.emit('uncaughtException' | 'unhandledRejection', ...)`, because Node's `node --test` runner installs its own crash-attribution on those two real process events, which interferes with synthetic emits in a run-order-dependent way (confirmed empirically: the same test passes or fails depending on what ran before it). `installProcessSafetyNet`'s actual wiring to `process.on(...)` is still verified, via `process.listenerCount`, which doesn't trigger that interference.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -751,23 +762,28 @@ function isOperationalError(err: unknown): boolean {
   return err instanceof AppError && err.isOperational;
 }
 
+export function handleFatalError(
+  source: 'uncaughtException' | 'unhandledRejection',
+  err: unknown,
+  exit: (code: number) => void
+): void {
+  const message = err instanceof Error ? err.message : String(err);
+  const stack = err instanceof Error ? err.stack : undefined;
+  logger.error(source, { message, stack });
+  if (!isOperationalError(err)) {
+    exit(1);
+  }
+}
+
 export function installProcessSafetyNet(
   exit: (code: number) => void = process.exit.bind(process)
 ): void {
   process.on('uncaughtException', (err) => {
-    logger.error('uncaughtException', { message: err.message, stack: err.stack });
-    if (!isOperationalError(err)) {
-      exit(1);
-    }
+    handleFatalError('uncaughtException', err, exit);
   });
 
   process.on('unhandledRejection', (reason) => {
-    const message = reason instanceof Error ? reason.message : String(reason);
-    const stack = reason instanceof Error ? reason.stack : undefined;
-    logger.error('unhandledRejection', { message, stack });
-    if (!isOperationalError(reason)) {
-      exit(1);
-    }
+    handleFatalError('unhandledRejection', reason, exit);
   });
 }
 
@@ -783,7 +799,7 @@ if (isMain) {
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx tsx --test test/server.test.mts`
-Expected: PASS — 4 tests, 0 failures.
+Expected: PASS — 6 tests, 0 failures.
 
 - [ ] **Step 5: Typecheck**
 
@@ -793,7 +809,7 @@ Expected: no errors.
 - [ ] **Step 6: Run the full test suite**
 
 Run: `npm test`
-Expected: PASS — all 24 tests across the 5 test files, 0 failures.
+Expected: PASS — all 26 tests across the 5 test files, 0 failures.
 
 - [ ] **Step 7: Manual smoke check**
 
