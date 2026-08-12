@@ -69,6 +69,8 @@
 
 - [ ] **Step 2: Write `tsconfig.json`**
 
+`include` covers both `src/**/*` and `test/**/*` (no `rootDir`) so that `tsc --noEmit` — the only command in this plan that actually type-checks anything, since `tsx` transpiles without type-checking — also covers test files. This nests `dist/src/...` and `dist/test/...` on `npm run build`; that's an accepted trade-off since no task in this plan runs `build`.
+
 ```json
 {
   "compilerOptions": {
@@ -76,14 +78,13 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "outDir": "./dist",
-    "rootDir": "./src",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*", "test/**/*"]
 }
 ```
 
