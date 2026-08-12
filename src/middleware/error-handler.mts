@@ -17,7 +17,7 @@ export interface ErrorResponse {
 const GENERIC_MESSAGE = 'An unexpected error occurred';
 
 export function notFoundHandler(req: Request, _res: Response, next: NextFunction): void {
-  next(new AppError(`Route not found: ${req.method} ${req.originalUrl}`, 404));
+  next(new AppError('Route not found', 404));
 }
 
 export function globalErrorHandler(
@@ -31,7 +31,8 @@ export function globalErrorHandler(
     return;
   }
 
-  const isDevelopment = process.env.NODE_ENV !== 'production';
+  const showRealMessage = process.env.NODE_ENV !== 'production';
+  const showStack = process.env.NODE_ENV === 'development';
 
   let statusCode = 500;
   let clientMessage = GENERIC_MESSAGE;
@@ -45,11 +46,11 @@ export function globalErrorHandler(
     stack = err.stack;
   } else if (err instanceof Error) {
     logMessage = err.message;
-    clientMessage = isDevelopment ? err.message : GENERIC_MESSAGE;
+    clientMessage = showRealMessage ? err.message : GENERIC_MESSAGE;
     stack = err.stack;
   } else {
     logMessage = String(err);
-    clientMessage = isDevelopment ? String(err) : GENERIC_MESSAGE;
+    clientMessage = showRealMessage ? String(err) : GENERIC_MESSAGE;
   }
 
   const errorType = statusCode >= 400 && statusCode < 500 ? 'CLIENT_ERROR' : 'SERVER_ERROR';
@@ -72,7 +73,7 @@ export function globalErrorHandler(
       errorId,
       errorOccurredAt,
       message: clientMessage,
-      ...(isDevelopment && stack ? { stack } : {}),
+      ...(showStack && stack ? { stack } : {}),
     },
   };
 

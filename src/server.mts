@@ -6,6 +6,9 @@ import { AppError } from './errors/AppError.mjs';
 const DEFAULT_PORT = Number(process.env.PORT ?? 3000);
 
 export function startServer(port: number = DEFAULT_PORT) {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`Invalid port: ${port}`);
+  }
   const app = createApp();
   return app.listen(port, () => {
     logger.info(`express-demo listening on port ${port}`);

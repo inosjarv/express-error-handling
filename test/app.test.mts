@@ -23,13 +23,18 @@ test('GET /users/999 throws an AppError that becomes a 404 ErrorResponse', async
 });
 
 test('GET /boom sanitizes the message in production', async () => {
+  const originalNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {
     const res = await request(createApp()).get('/boom');
     assert.equal(res.status, 500);
     assert.equal(res.body.error.message, 'An unexpected error occurred');
   } finally {
-    delete process.env.NODE_ENV;
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
   }
 });
 
