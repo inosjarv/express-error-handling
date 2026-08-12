@@ -11,6 +11,12 @@ test('startServer binds an HTTP server on the given port', async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
+test('startServer rejects an invalid port', () => {
+  assert.throws(() => startServer(NaN), /Invalid port/);
+  assert.throws(() => startServer(-1), /Invalid port/);
+  assert.throws(() => startServer(65536), /Invalid port/);
+});
+
 test('installProcessSafetyNet registers a listener for uncaughtException and unhandledRejection', () => {
   const before = {
     uncaught: process.listenerCount('uncaughtException'),

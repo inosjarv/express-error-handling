@@ -61,7 +61,7 @@ test('native Error message is sanitized in production, but the real detail is st
 
     assert.equal(spy.mock.calls.length, 1);
     const [loggedLine] = spy.mock.calls[0].arguments;
-    assert.match(loggedLine, /cannot read property of undefined/);
+    assert.match(loggedLine, /\[ERROR\] cannot read property of undefined /);
   } finally {
     spy.mock.restore();
     if (originalNodeEnv === undefined) {

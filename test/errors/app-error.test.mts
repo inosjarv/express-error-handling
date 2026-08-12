@@ -19,3 +19,17 @@ test('AppError captures a stack trace', () => {
   const err = new AppError('boom', 500);
   assert.ok(typeof err.stack === 'string' && err.stack.length > 0);
 });
+
+test('AppError rejects a non-integer statusCode', () => {
+  assert.throws(() => new AppError('bad', 404.5), TypeError);
+});
+
+test('AppError rejects a statusCode outside 400-599', () => {
+  assert.throws(() => new AppError('bad', 200), TypeError);
+  assert.throws(() => new AppError('bad', 600), TypeError);
+});
+
+test('AppError accepts the boundary values 400 and 599', () => {
+  assert.doesNotThrow(() => new AppError('ok', 400));
+  assert.doesNotThrow(() => new AppError('ok', 599));
+});
