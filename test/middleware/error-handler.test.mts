@@ -25,6 +25,20 @@ function buildTestApp() {
     throw 'oops';
   });
 
+  app.get('/object-throw', () => {
+    throw { weird: true };
+  });
+
+  app.get('/null-throw', () => {
+    // eslint-disable-next-line no-throw-literal
+    throw null;
+  });
+
+  app.get('/undefined-throw', () => {
+    // eslint-disable-next-line no-throw-literal
+    throw undefined;
+  });
+
   app.use(notFoundHandler);
   app.use(globalErrorHandler);
 
@@ -136,6 +150,40 @@ test('a non-Error throw still produces a well-formed ErrorResponse', async () =>
       process.env.NODE_ENV = originalNodeEnv;
     }
   }
+});
+
+test('a thrown plain object is stringified via String(err)', async () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  delete process.env.NODE_ENV;
+  try {
+    const res = await request(buildTestApp()).get('/object-throw');
+    assert.equal(res.status, 500);
+    assert.equal(res.body.error.message, '[object Object]');
+  } finally {
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
+  }
+});
+
+// Express treats a falsy next(err) argument as "no error, continue" — the
+// same rule applies when a route handler synchronously throws a falsy
+// value. It never reaches globalErrorHandler at all; it falls through to
+// whatever's next in the chain (notFoundHandler here). This is documented
+// Express behavior, not something our error handler can or should catch —
+// these two tests exist to pin that behavior down rather than assume it.
+test('a thrown null falls through to the next handler (Express treats falsy next(err) as no error)', async () => {
+  const res = await request(buildTestApp()).get('/null-throw');
+  assert.equal(res.status, 404);
+  assert.equal(res.body.error.message, 'Route not found');
+});
+
+test('a thrown undefined falls through to the next handler (Express treats falsy next(err) as no error)', async () => {
+  const res = await request(buildTestApp()).get('/undefined-throw');
+  assert.equal(res.status, 404);
+  assert.equal(res.body.error.message, 'Route not found');
 });
 
 test('unmatched routes return the JSON ErrorResponse shape via notFoundHandler', async () => {
